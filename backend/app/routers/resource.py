@@ -91,8 +91,50 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
     return ActionResult(ok=True, message=f"{service.ENTITY}已登记", entry=entry)
 
 
+@router.put("/{module}/{entry_id}", response_model=ActionResult)
+def update_entry(module: str, entry_id: int, payload: dict[str, Any]) -> ActionResult:
+    """更新登记字段（如经费详情修改业务日期）；业务联动由领域服务处理。
+
+    同时接受统一契约 ``{"values": {...}}`` 与扁平字段体 ``{"拨付日期": "..."}``。
+    """
+    service = require_service(module)
+    if not hasattr(service, "update_entry"):
+        raise HTTPException(status_code=405, detail=f"{module} 不支持更新")
+    values = payload.get("values") if isinstance(payload.get("values"), dict) else payload
+    entry, message = service.update_entry(entry_id, values or {})
+    if entry is None:
+        return ActionResult(ok=False, message=message)
+    return ActionResult(ok=True, message=message, entry=entry)
+
+
+@router.patch("/{module}/{entry_id}", response_model=ActionResult)
+def patch_entry(module: str, entry_id: int, payload: dict[str, Any]) -> ActionResult:
+    """PATCH 与 PUT 等价，便于前端按局部更新习惯调用。"""
+    return update_entry(module, entry_id, payload)
+
+
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
-    entry, message = service.run_action(entry_id, payload.action.strip())
+    action = payload.action.strip()
+
+    # 经费“修改业务日期”类动作允许通过 values 携带新日期，走补正联动流程。
+    date_actions = {"修改业务日期", "更正业务日期", "更正日期", "修改拨付日期", "业务日期更正"}
+    if module == "funding" and action in date_actions and payload.values:
+        new_date = payload.values.get("拨付日期") or payload.values.get("date") or ""
+        if not str(new_date).strip():
+            return ActionResult(ok=False, message="缺少新的业务日期（values.拨付日期）")
+        result = service.change_business_date(
+            entry_id,
+            str(new_date).strip(),
+            reason=payload.remark or str(payload.values.get("更正原因") or ""),
+            operator=str(payload.values.get("经办人") or ""),
+        )
+        return ActionResult(
+            ok=bool(result.get("ok")),
+            message=result.get("message", ""),
+            entry=result.get("funding"),
+        )
+
+    entry, message = service.run_action(entry_id, action)
     return ActionResult(ok=entry is not None, message=message, entry=entry)

@@ -328,6 +328,8 @@ SEED_ROWS: dict[str, list[dict[str, Any]]] = {
   '负责人': '专项经费样例3',
   '生效版本': '专项经费样例3',
   '备注说明': '专项经费样例3'}],
+    # 经费补正单：已被年报引用的拨付发生日期/金额更正时，单独留痕办理。
+    "funding_correction": [],
     "audit": [{'id': 1,
   'status': '草稿',
   'pending': True,

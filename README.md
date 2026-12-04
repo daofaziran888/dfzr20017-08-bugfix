@@ -75,3 +75,36 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 年度报告资金依据与经费补正
+
+年度归集一律按记录的**明确业务日期**归属报告年度（经费取 `拨付日期`）：
+`2025-12-31` 归入 2025、`2026-01-01` 归入 2026，互不串年；缺少或无法解析
+有效日期的已确认拨付进入 `待核` 清单，不计入任何年度。同一笔拨付在同一次
+归集内按 id/编号去重，不会出现在同一报表的两个归属中。
+
+- `GET /api/business/aggregate/{year}`：年度聚合，`funding_basis` 含当年
+  采用的拨付条目（编号、金额、日期、归属年度）、合计与 `pending_verification`。
+- `GET /api/business/annual-funding/{year}`：仅预览年度资金依据。
+- `POST /api/annual_report/submit`（兼容 `/api/annual-reports/submit`、
+  `/api/business/annual-report/submit`）：提交年报，返回 `receipt` 回执
+  （`回执编号`、当次采用的 `adopted_fundings` 拨付编号与金额、合计、待核）。
+  接受 `submission_key`/`提交编号` 做幂等；同年度已有已发布年报时重放只返回
+  原回执，不生成第二份报告。提交时把依据固化到年报的 `资金依据` 快照。
+- `GET /api/annual_report/{id}/funding-basis`（别名 `/basis`）：已发布年报
+  复核自己提交时的当年依据快照，拨款后续改日期不改写快照。
+- `PUT/PATCH /api/funding/{id}`（体为 `{"values": {...}}` 或扁平字段）：修改
+  拨款字段，如 `拨付日期`；`POST /api/funding/{id}/business-date`
+  （别名 `update-date`、`correct-date`）为专用改日期入口。
+- `GET /api/funding/{id}/annual-reports`：专项经费工作台经年度资金依据反查
+  已引用该拨款的年报；`GET /api/funding/{id}` 详情同样带
+  `linked_annual_reports` 与 `corrections`。
+- 已被年报引用的拨款发生日期/金额更正时，自动生成独立补正单
+  （`funding_correction` 集合，编号形如 `BZ-2026-0001`），状态为
+  `补正办理中`，记录原/新日期、归属年度与关联年报；原拨付款始终保持
+  `已确认`，不会被标记为“已补正”。台账见 `GET /api/funding-corrections`
+  （别名 `/api/funding_correction`），办理见
+  `POST /api/funding-corrections/{id}/actions`。
+
+对应场景测试见 `backend/tests/test_annual_funding_year.py`（12 个用例覆盖
+跨年边界、待核、回执核对、重放幂等、快照不变、反查关联与补正留痕）。
